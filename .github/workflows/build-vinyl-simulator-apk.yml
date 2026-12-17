@@ -1,0 +1,91 @@
+name: Build original Vinyl Simulator Android APK
+
+on:
+  push:
+    branches:
+      - build-vinyl-simulator-apk
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build debug APK from upstream source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout build workflow
+        uses: actions/checkout@v4
+
+      - name: Checkout original Vinyl Simulator
+        uses: actions/checkout@v4
+        with:
+          repository: Riyoway/vinyl-simulator
+          ref: de672dd14a26bb3aa9f25a14f3f1f1e2d89a9b96
+          path: source
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install original project dependencies
+        working-directory: source
+        run: npm ci
+
+      - name: Run upstream checks
+        working-directory: source
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run check:physics
+          npm run check:dsp
+
+      - name: Add Capacitor Android wrapper
+        working-directory: source
+        run: |
+          npm install --no-save --no-package-lock @capacitor/core@8 @capacitor/android@8 @capacitor/cli@8
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.p8495p.vinylsimulator",
+            "appName": "Vinyl Simulator",
+            "webDir": "dist",
+            "android": {
+              "allowMixedContent": false
+            }
+          }
+          EOF
+
+      - name: Build original web application
+        working-directory: source
+        run: npm run build
+
+      - name: Generate Android project
+        working-directory: source
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Assemble debug APK
+        working-directory: source/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vinyl-Simulator-debug-apk
+          path: source/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
